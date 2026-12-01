@@ -52,6 +52,7 @@ The server reads the reports selected at startup. It has no tool to scan a targe
 
 ## Documentation
 
+- [Installation guide for macOS and Linux](docs/installation.md)
 - [Use the server with an agent](docs/using-an-agent.md)
 - [Tool arguments, report format and review policy](docs/reference.md)
 - [Browse the interactive walkthrough on the Mettle website](https://mettlesecurity.xyz/docs/)

@@ -2,7 +2,7 @@
 
 ## Connect a client
 
-Follow the [installation commands](../README.md#try-a-review) from the repository root. In Claude Code, open the same project where you registered the server with local scope. In Codex CLI, open a fresh session. Check `/mcp` for `mettle-review`.
+Follow the [installation guide](installation.md) to set up the server and register your client. In Claude Code, open the same project where you registered the server with local scope. In Codex CLI, open a fresh session. Check `/mcp` for `mettle-review`.
 
 Clients that accept a JSON `mcpServers` configuration can launch the same process. Replace every `/absolute/path/mettle-review-mcp` with the full path to your checkout. The JSON values are literal paths.
 
