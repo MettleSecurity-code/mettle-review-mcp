@@ -1,12 +1,16 @@
-"""Read-only stdio MCP server for one explicitly selected local report."""
+"""Operator-authorized local audit and review over stdio."""
 import argparse
 from contextlib import ExitStack
 import json
+import os
+from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 from typing_extensions import NotRequired, TypedDict
 
+from access import Grant, identity, report_path
+from audit_workspace import AuditWorkspace
 from report_values import CONFIDENCES, SEVERITIES, redact, sanitize
 from report_reader import ReportReader, open_report
 from review_data import review
@@ -87,12 +91,109 @@ class ReviewSummary(ReviewStatus):
     comparison: AuditComparison | None
 
 
-def server_for(policy: ReviewPolicy, current: ReportReader, baseline: ReportReader | None):
-    server = FastMCP("MettleSecurity review")
+class AuditPlan(TypedDict):
+    project: str
+    checks: dict[str, str]
+    max_candidate_files: int
+    max_bytes_per_file: int
+    max_total_source_bytes: int
+    excluded_directory_names: list[str]
+    hidden_entries_excluded: bool
+
+
+class AuditInventory(TypedDict):
+    project: str
+    counts: dict[str, int]
+    coverage_gaps: list[str]
+
+
+class SourceFiles(TypedDict):
+    project: str
+    files: list[str]
+    total: int
+    next_offset: int | None
+    coverage_gaps: list[str]
+
+
+class SourcePage(TypedDict):
+    path: str
+    sha256: str
+    first_line: int
+    text: str
+    next_offset: int | None
+
+
+class Dependency(TypedDict):
+    name: str
+    version: str
+    manifest: str
+
+
+class DependencyPage(TypedDict):
+    packages: list[Dependency]
+    manifests_read: int
+    total: int
+    next_offset: int | None
+    coverage_gaps: list[str]
+
+
+class AuditResult(TypedDict):
+    audit_id: str
+    report: str
+    markdown: str
+    findings: int
+    coverage_complete: bool
+    passed: bool
+
+
+class AuditCheckResult(TypedDict):
+    id: str
+    name: str
+    files_checked: int
+    status: str
+    evidence: list[dict[str, str]]
+    finding_ids: list[str]
+
+
+class AuditChecks(TypedDict):
+    checks: list[AuditCheckResult]
+    coverage: Coverage
+
+
+class AuthorizedMCP(FastMCP):
+    def __init__(self, grant):
+        self.grant = grant
+        super().__init__("MettleSecurity review")
+
+    async def list_tools(self):
+        self.grant.check()
+        return await super().list_tools()
+
+    async def list_resources(self):
+        self.grant.check()
+        return await super().list_resources()
+
+    async def list_resource_templates(self):
+        self.grant.check()
+        return await super().list_resource_templates()
+
+    async def list_prompts(self):
+        self.grant.check()
+        return await super().list_prompts()
+
+
+def server_for(policy: ReviewPolicy, grant: Grant, current: ReportReader | None,
+               baseline: ReportReader | None, audit: AuditWorkspace | None):
+    server = AuthorizedMCP(grant)
     read_only = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 
+    def select_current(stack) -> ReportReader:
+        grant.check()
+        return audit.open_current(stack) if audit is not None else current
+
     def snapshot() -> ReviewSummary:
-        report = current.load(verify_evidence=True)
+        with ExitStack() as stack:
+            report = select_current(stack).load(verify_evidence=True)
         base = baseline.load() if baseline is not None else None
         summary = review(report, base, **policy)
         coverage = summary["coverage"]
@@ -104,9 +205,11 @@ def server_for(policy: ReviewPolicy, current: ReportReader, baseline: ReportRead
     @server.tool(annotations=read_only, structured_output=True)
     def list_findings(offset: int = 0, limit: int = 50) -> FindingsPage:
         """List findings in the configured report, with stable IDs and review status."""
-        if offset < 0 or not 1 <= limit <= 100:
-            raise ValueError("Expected a nonnegative offset and a limit of 1–100")
-        rows = current.load()["findings"]
+        with ExitStack() as stack:
+            reader = select_current(stack)
+            if offset < 0 or not 1 <= limit <= 100:
+                raise ValueError("Expected a nonnegative offset and a limit of 1–100")
+            rows = reader.load()["findings"]
         findings = [
             {"id": row["id"], "title": redact(row["title"]), "fingerprint": row["fingerprint"],
              "confidence": row["confidence"], "severity": row["severity"], "status": row["status"]}
@@ -117,7 +220,12 @@ def server_for(policy: ReviewPolicy, current: ReportReader, baseline: ReportRead
     @server.tool(annotations=read_only, structured_output=True)
     def finding_evidence(finding_id: str, index: int = 0, offset: int = 0) -> EvidencePage:
         """Read a page of hash-verified sanitized evidence for a finding in the selected report."""
-        report = current.load()
+        with ExitStack() as stack:
+            reader = select_current(stack)
+            return evidence_page(reader, finding_id, index, offset)
+
+    def evidence_page(reader, finding_id, index, offset) -> EvidencePage:
+        report = reader.load()
         item = next((f for f in report["findings"] if f["id"] == finding_id), None)
         if not item or index < 0 or offset < 0:
             raise ValueError("Invalid finding, evidence index or offset")
@@ -126,7 +234,7 @@ def server_for(policy: ReviewPolicy, current: ReportReader, baseline: ReportRead
             return {"id": finding_id, "evidence_count": 0}
         if index >= len(refs):
             raise ValueError("Evidence index is outside this finding")
-        data = current.evidence_text(refs[index])
+        data = reader.evidence_text(refs[index])
         if offset > len(data):
             raise ValueError("Evidence offset is outside this file")
         end = offset + 8192
@@ -150,12 +258,89 @@ def server_for(policy: ReviewPolicy, current: ReportReader, baseline: ReportRead
         """Current gate decision and baseline comparison."""
         return json.dumps(snapshot(), ensure_ascii=False)
 
+    if audit is not None:
+        @server.tool(annotations=read_only, structured_output=True)
+        def audit_plan() -> AuditPlan:
+            """Describe the operator-selected project's fixed local check plan."""
+            grant.check()
+            return audit.plan()
+
+        @server.tool(annotations=read_only, structured_output=True)
+        def audit_inventory() -> AuditInventory:
+            """Count eligible local artifacts and summarize inventory gaps."""
+            grant.check()
+            return audit.inventory()
+
+        @server.tool(annotations=read_only, structured_output=True)
+        def list_source_files(offset: int = 0, limit: int = 50) -> SourceFiles:
+            """List eligible source and test paths in this session's authorized workspace inventory."""
+            grant.check()
+            return audit.list_source_files(offset, limit)
+
+        @server.tool(annotations=read_only, structured_output=True)
+        def dependency_inventory(offset: int = 0, limit: int = 50) -> DependencyPage:
+            """List package names and resolved versions from local npm v2/v3 lockfiles."""
+            grant.check()
+            if offset < 0 or not 1 <= limit <= 100:
+                raise ValueError("Expected a nonnegative offset and a limit of 1–100")
+            packages, manifests, gaps = audit.package_catalog
+            end = offset + limit
+            grant.check()
+            return {"packages": packages[offset:end], "manifests_read": manifests, "total": len(packages),
+                    "next_offset": end if end < len(packages) else None, "coverage_gaps": gaps}
+
+        @server.tool(annotations=read_only, structured_output=True)
+        def read_source_file(path: str, offset: int = 0, expected_sha256: str | None = None) -> SourcePage:
+            """Read a redacted source page. Continue with next_offset and the previous page's SHA-256."""
+            grant.check()
+            return audit.read_source_file(path, offset, expected_sha256)
+
+        @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
+                                                 idempotentHint=False, openWorldHint=False),
+                     structured_output=True)
+        def run_audit() -> AuditResult:
+            """Run the local static checks and write a new JSON, Markdown and evidence bundle."""
+            grant.check()
+            base = baseline.load() if baseline is not None else None
+            return audit.run(policy, base)
+
+        @server.tool(annotations=read_only, structured_output=True)
+        def list_audit_checks() -> AuditChecks:
+            """Read executed check names, results and coverage from the latest audit."""
+            with ExitStack() as stack:
+                report = select_current(stack).load(verify_evidence=True)
+            return {"checks": report["checks"], "coverage": report["coverage"]}
+
+        @server.prompt(name="security_auditor")
+        def security_auditor() -> str:
+            """Guide the connected agent through a local security audit."""
+            grant.check()
+            return ("Read audit_plan and audit_inventory. Call run_audit once. Use list_audit_checks, "
+                    "list_findings and finding_evidence to explain observations, manual verification "
+                    "needs and coverage gaps. Report the JSON and Markdown artifact paths.")
+
+        @server.prompt(name="code_auditor")
+        def code_auditor() -> str:
+            """Trace correctness bugs through authorized source and tests and report evidence by severity."""
+            grant.check()
+            agent = Path(__file__).with_name("agents") / "code-auditor.md"
+            return agent.read_text(encoding="utf-8").split("\n---\n", 1)[1].strip()
+
+    @server.prompt(name="review_auditor")
+    def review_auditor() -> str:
+        """Guide the connected agent through an evidence-backed review."""
+        grant.check()
+        return ("Call review_status, list_findings and compare_audits. Cite verified captures from "
+                "finding_evidence, explain coverage gaps and report why the review passed or failed.")
+
     return server
 
 
-def open_selected_report(stack: ExitStack, path: str, option: str) -> ReportReader:
+def open_selected_report(stack: ExitStack, selection: dict, option: str) -> ReportReader:
     try:
-        reader = stack.enter_context(open_report(path))
+        reader = stack.enter_context(open_report(selection['path']))
+        if identity(os.fstat(reader.root_fd)) != selection['directory_id']:
+            raise ValueError("Report directory no longer matches the operator grant")
         reader.load()
     except (OSError, RuntimeError):
         raise ValueError(f"{option}: report directory unavailable") from None
@@ -166,8 +351,10 @@ def open_selected_report(stack: ExitStack, path: str, option: str) -> ReportRead
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--report", required=True)
+    parser.add_argument("--grant", required=True, help="Private grant issued by access.py")
+    parser.add_argument("--report")
     parser.add_argument("--baseline")
+    parser.add_argument("--run-audit", action="store_true", help="Run the authorized audit and print its result")
     parser.add_argument("--severity", choices=SEVERITIES, default="high")
     parser.add_argument("--confidence", choices=CONFIDENCES, default="probable")
     coverage = parser.add_mutually_exclusive_group()
@@ -180,11 +367,24 @@ def main():
                             "require_complete": args.require_complete}
     with ExitStack() as stack:
         try:
-            current = open_selected_report(stack, args.report, "--report")
-            baseline = open_selected_report(stack, args.baseline, "--baseline") if args.baseline is not None else None
-        except ValueError as error:
+            grant = Grant(args.grant)
+            scope = grant.data
+            if args.report and str(report_path(args.report)) != scope.get('current', {}).get('path'):
+                raise ValueError("--report does not match the operator grant")
+            if args.baseline and str(report_path(args.baseline)) != (scope.get('baseline') or {}).get('path'):
+                raise ValueError("--baseline does not match the operator grant")
+            current = open_selected_report(stack, scope['current'], "--report") if scope['mode'] == 'review' else None
+            baseline = open_selected_report(stack, scope['baseline'], "--baseline") if scope['baseline'] else None
+            audit = AuditWorkspace(stack, grant) if scope['mode'] == 'audit' else None
+            if args.run_audit:
+                if audit is None:
+                    raise ValueError("--run-audit requires an audit grant")
+                grant.check()
+                print(json.dumps(audit.run(policy, baseline.load() if baseline is not None else None)))
+                return
+        except (KeyError, TypeError, OSError, ValueError) as error:
             parser.exit(1, f"Mettle MCP: {error}\n")
-        server_for(policy, current, baseline).run(transport="stdio")
+        server_for(policy, grant, current, baseline, audit).run(transport="stdio")
 
 
 if __name__ == "__main__":

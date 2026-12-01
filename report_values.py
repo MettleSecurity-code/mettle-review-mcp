@@ -55,13 +55,23 @@ def target(value, scope=False):
     return {"origin": origin, "path": path.rstrip("/") or "/"}
 
 
-def redact(value):
+def redact(value, *, keep_lines=False):
+    def substitute(pattern, replacement, text, flags=0):
+        if not keep_lines:
+            return re.sub(pattern, replacement, text, flags=flags)
+
+        def replace(match):
+            masked = match.expand(replacement)
+            return masked + "\n" * (match[0].count("\n") - masked.count("\n"))
+
+        return re.sub(pattern, replace, text, flags=flags)
+
     value = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", value)
-    value = re.sub(r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----",
-                   "[REDACTED PRIVATE KEY]", value, flags=re.S)
-    value = re.sub(r"(?im)^(\s*(?:authorization|proxy-authorization|cookie|set-cookie)\s*:).*$",
+    value = substitute(r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----",
+                       "[REDACTED PRIVATE KEY]", value, flags=re.S)
+    value = re.sub(r"(?im)^([^\S\n]*(?:authorization|proxy-authorization|cookie|set-cookie)[^\S\n]*:).*$",
                    r"\1 [REDACTED]", value)
-    value = re.sub(
+    value = substitute(
         r"(?i)([\"']?(?:password|passwd|secret|client_secret|api[_-]?key|access[_-]?token|refresh[_-]?token|token)[\"']?\s*[:=]\s*)"
         r"(?:\"[^\"]*\"|'[^']*'|[^\s,;}]+)", r"\1[REDACTED]", value)
     value = re.sub(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b", "[REDACTED JWT]", value)

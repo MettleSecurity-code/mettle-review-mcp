@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 from mcp import ClientSession, StdioServerParameters
+from mcp.shared.exceptions import McpError
 from mcp.client.stdio import stdio_client
 
 
@@ -18,15 +19,32 @@ REPORTS = ROOT / "examples" / "reports"
 SUMMARY = "mettle://review/summary"
 
 
+def issue_grant(path, *options):
+    result = subprocess.run([sys.executable, str(ROOT / "access.py"), "--grant", str(path), *map(str, options)],
+                            text=True, capture_output=True, timeout=20)
+    if result.returncode:
+        raise AssertionError(result.stderr)
+    return path
+
+
 @asynccontextmanager
-async def connect(report, baseline=None, *policy):
-    args = [str(ROOT / "mcp_server.py"), "--report", str(report), *policy]
-    if baseline:
-        args.extend(["--baseline", str(baseline)])
+async def connect_grant(grant, *policy):
+    args = [str(ROOT / "mcp_server.py"), "--grant", str(grant), *policy]
     settings = StdioServerParameters(command=sys.executable, args=args)
     async with stdio_client(settings) as streams, ClientSession(*streams) as client:
         await client.initialize()
         yield client
+
+
+@asynccontextmanager
+async def connect(report, baseline=None, *policy):
+    with tempfile.TemporaryDirectory() as directory:
+        args = ["--report", report]
+        if baseline:
+            args.extend(["--baseline", baseline])
+        grant = issue_grant(Path(directory) / "operator.json", *args)
+        async with connect_grant(grant, *policy) as client:
+            yield client
 
 
 class ReviewProtocolTest(unittest.IsolatedAsyncioTestCase):
@@ -42,6 +60,10 @@ class ReviewProtocolTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual({tool.name for tool in tools},
                              {"list_findings", "finding_evidence", "review_status", "compare_audits"})
             self.assertTrue(all(tool.annotations.readOnlyHint and tool.outputSchema for tool in tools))
+            self.assertEqual([p.name for p in (await client.list_prompts()).prompts], ["review_auditor"])
+            with self.assertRaises(McpError):
+                await client.get_prompt("code_auditor")
+            self.assertTrue((await client.call_tool("read_source_file", {"path": "client.py"})).isError)
             self.assertIn(SUMMARY, [str(r.uri) for r in (await client.list_resources()).resources])
             page = await self.call(client, "list_findings", offset=1, limit=1)
             self.assertEqual(page["total"], 2)
@@ -119,9 +141,256 @@ class ReviewProtocolTest(unittest.IsolatedAsyncioTestCase):
 
     def test_missing_report_exits_before_handshake(self):
         with tempfile.TemporaryDirectory() as directory:
-            result = subprocess.run([sys.executable, str(ROOT / "mcp_server.py"), "--report",
-                                     str(Path(directory) / "missing.json")],
+            root = Path(directory)
+            shutil.copyfile(REPORTS / "fixed/report.json", root / "report.json")
+            grant = issue_grant(root / "access.json", "--report", root / "report.json")
+            (root / "report.json").unlink()
+            result = subprocess.run([sys.executable, str(ROOT / "mcp_server.py"), "--grant", str(grant)],
                                     input="", capture_output=True, text=True, timeout=20)
             self.assertEqual(result.returncode, 1)
             self.assertEqual(result.stdout, "")
             self.assertIn("--report:", result.stderr)
+
+
+    def test_requires_valid_grant_before_handshake(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "grant.json"
+            base = [sys.executable, str(ROOT / "mcp_server.py")]
+            options = ["--report", REPORTS / "fixed/report.json"]
+            result = subprocess.run([*base, *options], input="", capture_output=True, text=True, timeout=20)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("--grant", result.stderr)
+            issue_grant(path, *options)
+            result = subprocess.run([*base, "--grant", str(path), "--report",
+                                     str(REPORTS / "proposed/report.json")], input="", capture_output=True,
+                                    text=True, timeout=20)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("does not match", result.stderr)
+            path.chmod(0o644)
+            result = subprocess.run([*base, "--grant", str(path)], input="", capture_output=True,
+                                    text=True, timeout=20)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("0600", result.stderr)
+
+    async def test_revocation_and_expiry_during_connection(self):
+        for action in ("revoke", "expire"):
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as directory:
+                path = issue_grant(Path(directory) / "grant.json", "--report", REPORTS / "fixed/report.json")
+                async with connect_grant(path) as client:
+                    self.assertTrue((await self.call(client, "review_status"))["passed"])
+                    if action == "revoke":
+                        path.unlink()
+                    else:
+                        doc = json.loads(path.read_text())
+                        doc["expires_at"] = "2000-01-01T00:00:00+00:00"
+                        path.write_text(json.dumps(doc))
+                    self.assertTrue((await client.call_tool("review_status")).isError)
+                    for operation in (client.list_tools, client.list_resources, client.list_prompts):
+                        with self.assertRaises(McpError):
+                            await operation()
+                    with self.assertRaises(McpError):
+                        await client.read_resource(SUMMARY)
+                    with self.assertRaises(McpError):
+                        await client.get_prompt("review_auditor")
+
+    async def test_audit_exports_and_reviews_without_executing_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            workspace = home / "source"
+            workspace.mkdir()
+            output = home / "reports"
+            path = issue_grant(home / "audit.json", "--workspace", workspace, "--output", output)
+            side_effect = home / "executed"
+            source = workspace / "client.py"
+            source.write_text(f"import requests as rq\nopen({str(side_effect)!r}, 'w')\nrq.get(url)\n")
+            (workspace / "package.json").write_text('{"name": "fixture"}')
+            (workspace / "requirements.txt").write_text("requests\n")
+            async with connect_grant(path) as client:
+                self.assertEqual(len((await client.list_tools()).tools), 11)
+                self.assertEqual({p.name for p in (await client.list_prompts()).prompts},
+                                 {"security_auditor", "review_auditor", "code_auditor"})
+                self.assertIn("run_audit", (await client.get_prompt("security_auditor")).messages[0].content.text)
+                self.assertEqual(len((await self.call(client, "audit_plan"))["checks"]), 3)
+                self.assertTrue((await client.call_tool("review_status")).isError)
+                counts = (await self.call(client, "audit_inventory"))["counts"]
+                self.assertEqual(counts, {"python": 1, "json": 1, "manifest": 1})
+                first = await self.call(client, "run_audit")
+                self.assertEqual(first["findings"], 1)
+                self.assertFalse(first["passed"])
+                self.assertTrue(Path(first["markdown"]).is_file())
+                checks = await self.call(client, "list_audit_checks")
+                self.assertEqual(checks["coverage"]["counts"], {"passed": 2, "finding": 1})
+                rows = (await self.call(client, "list_findings"))["findings"]
+                self.assertIn("timeout", rows[0]["title"])
+                proof = await self.call(client, "finding_evidence", finding_id=rows[0]["id"])
+                self.assertIn("client.py", proof["text"])
+                self.assertFalse(side_effect.exists())
+                source.write_text("import requests as rq\nrq.get(url, timeout=5)\n")
+            second_grant = issue_grant(home / "compare.json", "--workspace", workspace, "--output", output,
+                                       "--baseline", first["report"])
+            async with connect_grant(second_grant) as client:
+                fixed = await self.call(client, "run_audit")
+                self.assertTrue(fixed["passed"])
+                self.assertTrue(Path(first["report"]).is_file())
+                comparison = (await self.call(client, "compare_audits"))["comparison"]
+                self.assertTrue(comparison["scope_matches"])
+                self.assertEqual(comparison["not_observed"], [rows[0]["id"]])
+
+    async def test_audit_ignores_out_of_scope_links(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            workspace = home / "source"
+            workspace.mkdir()
+            outside = home / "outside.py"
+            outside.write_text("not valid @@@")
+            (workspace / "linked.py").symlink_to(outside)
+            (workspace / "hardlinked.py").hardlink_to(outside)
+            (workspace / "clean.py").write_text("x = 1")
+            grant = issue_grant(home / "scope.json", "--workspace", workspace, "--output", home / "reports")
+            async with connect_grant(grant) as client:
+                result = await self.call(client, "run_audit")
+                self.assertFalse(result["coverage_complete"])
+                self.assertEqual(result["findings"], 0)
+                report = json.loads(Path(result["report"]).read_text())
+                self.assertTrue(any("symbolic links" in s for s in report["coverage_gaps"]))
+                self.assertTrue(any("source files unavailable" in s for s in report["coverage_gaps"]))
+                self.assertNotIn("outside.py", json.dumps(report))
+
+    async def test_code_auditor_follows_source_and_tests_by_revision(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            workspace = home / "checkout"
+            workspace.mkdir()
+            (workspace / "tests").mkdir()
+            source = workspace / "limit.ts"
+            lines = ["/* -----BEGIN PRIVATE KEY-----", "fixture-secret", "-----END PRIVATE KEY----- */",
+                     "const api_key = 'fixture-password';", "// " + "é" * 8250,
+                     "export function allowed(n: number, limit: number) { return n < limit; }"]
+            original = ("\r\n".join(lines) + "\r\n").encode()
+            source.write_bytes(original)
+            (workspace / "tests/limit.ts").write_text("expect(allowed(3, 3)).toBe(true);\n")
+            grant = issue_grant(home / "grant.json", "--workspace", workspace, "--output", home / "reports")
+            async with connect_grant(grant) as client:
+                tools = {t.name: t for t in (await client.list_tools()).tools}
+                prompt = (await client.get_prompt("code_auditor")).messages[0].content.text
+                for name in ("list_source_files", "read_source_file"):
+                    self.assertTrue(tools[name].annotations.readOnlyHint)
+                    self.assertIn(name, prompt)
+                files = await self.call(client, "list_source_files", limit=1)
+                self.assertEqual(files["files"], ["limit.ts"])
+                self.assertEqual(files["total"], 2)
+                rest = await self.call(client, "list_source_files", offset=files["next_offset"])
+                self.assertEqual(rest["files"], ["tests/limit.ts"])
+                self.assertIsNone(rest["next_offset"])
+                test = await self.call(client, "read_source_file", path=rest["files"][0])
+                self.assertIn("allowed(3, 3)", test["text"])
+                first = await self.call(client, "read_source_file", path="limit.ts")
+                self.assertEqual(first["first_line"], 1)
+                self.assertEqual(first["sha256"], hashlib.sha256(original).hexdigest())
+                self.assertEqual(first["next_offset"], 8192)
+                args = dict(path="limit.ts", offset=first["next_offset"], expected_sha256=first["sha256"])
+                last = await self.call(client, "read_source_file", **args)
+                self.assertEqual(last["first_line"], 5)
+                self.assertIsNone(last["next_offset"])
+                combined = first["text"] + last["text"]
+                self.assertNotIn("fixture-secret", combined)
+                self.assertNotIn("fixture-password", combined)
+                self.assertEqual(combined.splitlines()[5], lines[5])
+                source.write_text(lines[5].replace("n < limit", "n <= limit"))
+                self.assertTrue((await client.call_tool("read_source_file", args)).isError)
+                self.assertIn("n <= limit", (await self.call(client, "read_source_file", path="limit.ts"))["text"])
+                for invalid in ({"offset": -1}, {"offset": 1}, {"offset": 99999, "expected_sha256": first["sha256"]}):
+                    self.assertTrue((await client.call_tool("read_source_file", {"path": "limit.ts", **invalid})).isError)
+                for invalid in ({"offset": -1}, {"limit": 0}, {"limit": 101}):
+                    self.assertTrue((await client.call_tool("list_source_files", invalid)).isError)
+
+    async def test_code_auditor_scope_and_revocation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            workspace = home / "checkout"
+            workspace.mkdir()
+            outside = home / "outside.py"
+            outside.write_text("private data outside the project")
+            for folder in ("src", ".hidden", "node_modules"):
+                (workspace / folder).mkdir()
+                (workspace / folder / "sample.py").write_text("value = 1")
+            (workspace / "link.py").symlink_to(outside)
+            (workspace / "hard.py").hardlink_to(outside)
+            (workspace / "large.py").write_bytes(b"#" * (256 * 1024 + 1))
+            (workspace / "binary.py").write_bytes(b"\0")
+            (workspace / "encoding.py").write_bytes(b"\xff")
+            (workspace / ".env").write_text("fixture")
+            grant = issue_grant(home / "grant.json", "--workspace", workspace, "--output", home / "reports")
+            async with connect_grant(grant) as client:
+                files = await self.call(client, "list_source_files")
+                self.assertEqual(files["files"], ["binary.py", "encoding.py", "src/sample.py"])
+                self.assertTrue(files["coverage_gaps"])
+                for path in ("../outside.py", str(outside), ".hidden/sample.py", "node_modules/sample.py",
+                             ".env", "link.py", "hard.py", "large.py", "binary.py", "encoding.py"):
+                    self.assertTrue((await client.call_tool("read_source_file", {"path": path})).isError, path)
+                source = workspace / "src/sample.py"
+                self.assertEqual((await self.call(client, "read_source_file", path="src/sample.py"))["text"], "value = 1")
+                source.unlink()
+                source.hardlink_to(outside)
+                self.assertTrue((await client.call_tool("read_source_file", {"path": "src/sample.py"})).isError)
+                (workspace / "src").rename(home / "moved")
+                (workspace / "src").symlink_to(home / "moved", target_is_directory=True)
+                self.assertTrue((await client.call_tool("read_source_file", {"path": "src/sample.py"})).isError)
+                grant.unlink()
+                self.assertTrue((await client.call_tool("list_source_files")).isError)
+                self.assertTrue((await client.call_tool("read_source_file", {"path": "binary.py"})).isError)
+                with self.assertRaises(McpError):
+                    await client.get_prompt("code_auditor")
+
+    async def test_offline_package_inventory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            workspace = home / "checkout"
+            workspace.mkdir()
+            lock = {"lockfileVersion": 3, "packages": {
+                "": {"version": "1.0.0"}, "node_modules/@org/lib": {"version": "2.0.0"},
+                "node_modules/a/node_modules/@org/lib": {"version": "2.0.0"},
+                "node_modules/alias": {"name": "original", "version": "1.0.0-beta.1"},
+                "node_modules/local": {"link": True}, "packages/local": {"version": "0.1.0"}}}
+            (workspace / "package-lock.json").write_text(json.dumps(lock))
+            (workspace / "legacy").mkdir()
+            (workspace / "legacy/package-lock.json").write_text('{"lockfileVersion":1}')
+            grant = issue_grant(home / "grant.json", "--workspace", workspace, "--output", home / "reports")
+            async with connect_grant(grant) as client:
+                first = await self.call(client, "dependency_inventory", limit=1)
+                self.assertEqual(first["total"], 2)
+                self.assertEqual(first["manifests_read"], 1)
+                self.assertEqual(first["packages"], [{"name": "@org/lib", "version": "2.0.0", "manifest": "package-lock.json"}])
+                last = await self.call(client, "dependency_inventory", offset=first["next_offset"])
+                self.assertEqual(last["packages"][0]["name"], "original")
+                self.assertIsNone(last["next_offset"])
+                self.assertIn("unsupported npm lockfile format (1)", last["coverage_gaps"])
+                self.assertIn("unresolved or unsupported package entries (2)", last["coverage_gaps"])
+                grant.unlink()
+                self.assertTrue((await client.call_tool("dependency_inventory")).isError)
+
+    async def test_shared_output_keeps_workspaces_separate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            first, second = home / "one", home / "two"
+            first.mkdir()
+            second.mkdir()
+            (first / "client.py").write_text("import requests\nrequests.get(url, timeout=5, verify=False)\n")
+            (first / "broken.py").write_text("if:\n")
+            (first / "package.json").write_text("{ broken")
+            output = home / "reports"
+            first_grant = issue_grant(home / "first.json", "--workspace", first,
+                                      "--output", output, "--project", "shared")
+            second_grant = issue_grant(home / "second.json", "--workspace", second,
+                                       "--output", output, "--project", "shared")
+            async with connect_grant(first_grant) as client:
+                result = await self.call(client, "run_audit")
+                self.assertEqual(result["findings"], 3)
+                status = await self.call(client, "review_status")
+                self.assertEqual(len(status["blocking_findings"]), 3)
+                self.assertTrue(any("syntax errors" in gap for gap in status["coverage_issues"]))
+            async with connect_grant(second_grant) as client:
+                self.assertTrue((await client.call_tool("list_findings")).isError)
+                result = await self.call(client, "run_audit")
+                self.assertEqual(result["findings"], 0)
+                self.assertFalse(result["coverage_complete"])

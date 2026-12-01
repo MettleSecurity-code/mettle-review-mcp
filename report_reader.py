@@ -27,13 +27,14 @@ def _directory(name, parent_fd=None):
         os.close(fd)
 
 
-def _read_file(parent_fd, name, limit):
+def _read_file(parent_fd, name, limit, *, reject_hardlinks=False):
     # The size/type checks and the read must refer to the same opened object.
     try:
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
         try:
             info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            if (not stat.S_ISREG(info.st_mode) or info.st_size > limit
+                    or (reject_hardlinks and info.st_nlink != 1)):
                 raise ValueError("Expected a regular audit file within the size limit")
             with os.fdopen(fd, "rb", closefd=False) as stream:
                 data = stream.read(limit + 1)
