@@ -1,0 +1,83 @@
+{
+  "product": "mettlesecurity",
+  "schema_version": "1.0",
+  "project": "example/client",
+  "environment": "development",
+  "scope": {
+    "allowed": [],
+    "excluded": [],
+    "source_root": "examples/source/baseline",
+    "resources": [],
+    "actions": [
+      "source-review"
+    ]
+  },
+  "checks": [
+    {
+      "id": "C-88ce0056580d",
+      "status": "finding",
+      "evidence": [
+        {
+          "file": "evidence/C-88ce0056580d-01.txt",
+          "sha256": "fb4e436c9dab2b8974ecce9fd120cb53d72417a68c354501c370154ef04c4101"
+        }
+      ],
+      "finding_ids": [
+        "MS-001"
+      ]
+    },
+    {
+      "id": "C-dbe33bdd1f05",
+      "status": "passed",
+      "evidence": [
+        {
+          "file": "evidence/C-dbe33bdd1f05-01.txt",
+          "sha256": "b625c9f29c64b52d3dffe1f14448b9cdaa8ef89ae1d6b2c61d731b5768025cc2"
+        }
+      ],
+      "finding_ids": []
+    }
+  ],
+  "coverage": {
+    "complete": true,
+    "counts": {
+      "finding": 1,
+      "passed": 1
+    },
+    "unresolved_references": 0,
+    "issues": [
+      "MS-001 is unconfirmed"
+    ]
+  },
+  "coverage_gaps": [
+    "MS-001 is probable",
+    "MS-001 is unconfirmed"
+  ],
+  "findings": [
+    {
+      "id": "MS-001",
+      "fingerprint": "b34fbfdecb8bf05418307c735afeaff6cfd5241744782465eb9548ff6b9b8e80",
+      "status": "open",
+      "evidence": [
+        {
+          "file": "evidence/MS-001-01.txt",
+          "sha256": "7b3f8f487049228fbc02cd3520dd8346fb534ba735320d79f02d0c718069383c"
+        }
+      ],
+      "title": "Probable use of `requests` call without timeout",
+      "description": "Probable use of `requests` call without timeout",
+      "remediation": "Set an explicit timeout on the HTTP request and handle timeout errors.",
+      "severity": "high",
+      "confidence": "probable",
+      "source": {
+        "tool": "ruff",
+        "rule": "S113",
+        "version": "0.14.3"
+      },
+      "endpoint": "client.py",
+      "file": "client.py",
+      "line": 6,
+      "impact": "Reported by the source tool; impact requires review."
+    }
+  ]
+}

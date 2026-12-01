@@ -1,0 +1,49 @@
+{
+  "product": "mettlesecurity",
+  "schema_version": "1.0",
+  "project": "example/client",
+  "environment": "development",
+  "scope": {
+    "allowed": [],
+    "excluded": [],
+    "source_root": "examples/source/fixed",
+    "resources": [],
+    "actions": [
+      "source-review"
+    ]
+  },
+  "checks": [
+    {
+      "id": "C-88ce0056580d",
+      "status": "passed",
+      "evidence": [
+        {
+          "file": "evidence/C-88ce0056580d-01.txt",
+          "sha256": "cc5294f3ce2a601230ecd95a7b6c4b6de4c569211745373efc97a8ff35285208"
+        }
+      ],
+      "finding_ids": []
+    },
+    {
+      "id": "C-dbe33bdd1f05",
+      "status": "passed",
+      "evidence": [
+        {
+          "file": "evidence/C-dbe33bdd1f05-01.txt",
+          "sha256": "b625c9f29c64b52d3dffe1f14448b9cdaa8ef89ae1d6b2c61d731b5768025cc2"
+        }
+      ],
+      "finding_ids": []
+    }
+  ],
+  "coverage": {
+    "complete": true,
+    "counts": {
+      "passed": 2
+    },
+    "unresolved_references": 0,
+    "issues": []
+  },
+  "coverage_gaps": [],
+  "findings": []
+}

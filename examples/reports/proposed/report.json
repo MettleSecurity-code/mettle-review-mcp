@@ -1,0 +1,109 @@
+{
+  "product": "mettlesecurity",
+  "schema_version": "1.0",
+  "project": "example/client",
+  "environment": "development",
+  "scope": {
+    "allowed": [],
+    "excluded": [],
+    "source_root": "examples/source/proposed",
+    "resources": [],
+    "actions": [
+      "source-review"
+    ]
+  },
+  "checks": [
+    {
+      "id": "C-88ce0056580d",
+      "status": "finding",
+      "evidence": [
+        {
+          "file": "evidence/C-88ce0056580d-01.txt",
+          "sha256": "dfd17abc13457df21781e36cf307d4b0ae076230f7890c1006e65fca3b6749d9"
+        }
+      ],
+      "finding_ids": [
+        "MS-001",
+        "MS-002"
+      ]
+    },
+    {
+      "id": "C-dbe33bdd1f05",
+      "status": "skipped",
+      "evidence": [],
+      "finding_ids": []
+    }
+  ],
+  "coverage": {
+    "complete": false,
+    "counts": {
+      "finding": 1,
+      "skipped": 1
+    },
+    "unresolved_references": 0,
+    "issues": [
+      "C-dbe33bdd1f05 skipped: Independent syntax check deliberately skipped in this example",
+      "MS-001 is unconfirmed",
+      "MS-002 is unconfirmed"
+    ]
+  },
+  "coverage_gaps": [
+    "C-dbe33bdd1f05 skipped: Independent syntax check deliberately skipped in this example",
+    "MS-001 is probable",
+    "MS-001 is unconfirmed",
+    "MS-002 is probable",
+    "MS-002 is unconfirmed"
+  ],
+  "findings": [
+    {
+      "id": "MS-001",
+      "fingerprint": "b34fbfdecb8bf05418307c735afeaff6cfd5241744782465eb9548ff6b9b8e80",
+      "status": "open",
+      "evidence": [
+        {
+          "file": "evidence/MS-001-01.txt",
+          "sha256": "3e3189a4f0da93600b89883426182e8f4ca55ba5a5bdb15e9544b6a022f7df21"
+        }
+      ],
+      "title": "Probable use of `requests` call without timeout",
+      "description": "Probable use of `requests` call without timeout",
+      "remediation": "Set an explicit timeout on the HTTP request and handle timeout errors.",
+      "severity": "high",
+      "confidence": "probable",
+      "source": {
+        "tool": "ruff",
+        "rule": "S113",
+        "version": "0.14.3"
+      },
+      "endpoint": "client.py",
+      "file": "client.py",
+      "line": 7,
+      "impact": "Reported by the source tool; impact requires review."
+    },
+    {
+      "id": "MS-002",
+      "fingerprint": "7fc38f831f50a96d6da2389cf34f82339f4a652d6bbabda1f71bb0014b0724f8",
+      "status": "open",
+      "evidence": [
+        {
+          "file": "evidence/MS-002-01.txt",
+          "sha256": "35da41fb80ea0dff159c434865dc53d1818544ad5c8f2ad48632edfc7ae542d2"
+        }
+      ],
+      "title": "Probable use of `requests` call without timeout",
+      "description": "Probable use of `requests` call without timeout",
+      "remediation": "Set an explicit timeout on the HTTP request and handle timeout errors.",
+      "severity": "high",
+      "confidence": "probable",
+      "source": {
+        "tool": "ruff",
+        "rule": "S113",
+        "version": "0.14.3"
+      },
+      "endpoint": "client.py",
+      "file": "client.py",
+      "line": 11,
+      "impact": "Reported by the source tool; impact requires review."
+    }
+  ]
+}

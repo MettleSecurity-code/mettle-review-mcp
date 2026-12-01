@@ -1,0 +1,16 @@
+{
+  "title": "Probable use of `requests` call without timeout",
+  "description": "Probable use of `requests` call without timeout",
+  "remediation": "Set an explicit timeout on the HTTP request and handle timeout errors.",
+  "severity": "high",
+  "confidence": "probable",
+  "source": {
+    "tool": "ruff",
+    "rule": "S113",
+    "version": "0.14.3"
+  },
+  "endpoint": "client.py",
+  "file": "client.py",
+  "line": 11,
+  "impact": "Reported by the source tool; impact requires review."
+}
