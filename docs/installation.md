@@ -13,6 +13,12 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
+## CodeGraph for Code Auditor
+
+Code Auditor requires CodeGraph 1.6.7. On first use, Mettle checks PATH for that version. If needed, it downloads the official platform package from `registry.npmjs.org`, verifies its pinned SHA-512 digest, and installs it in `~/.local/share/mettle/codegraph/`. The bundle includes its runtime. Allow approximately 60–65 MB for the download and 310 MB for the installed files, plus space for the temporary project index.
+
+Automatic installation supports macOS and Linux on x64 and arm64. For an offline machine, make the supported CLI available on PATH beforehand, or prepare one workspace while online to populate the managed installation. A version already on PATH is preserved if Mettle needs to install its own copy. A single `mettle-review` MCP registration serves both auditors. [Upstream installation guide](https://colbymchenry.github.io/codegraph/getting-started/installation/)
+
 ## Verify the installation
 
 ```sh
@@ -20,6 +26,8 @@ python3 -m venv .venv
 ```
 
 The tests launch a local MCP server and connect a client over stdio. A successful run ends with `OK`.
+
+To exercise first-time installation and offline reuse against the real CodeGraph CLI, run `METTLE_TEST_CODEGRAPH_INSTALL=1 .venv/bin/python -m unittest discover -s tests -v`. This test downloads the package into a temporary user directory.
 
 ## Issue a review grant
 

@@ -29,6 +29,7 @@ Claude Code can load the bundled agent and skill from this checkout with `claude
 | `list_audit_checks` | Verified check outcomes and coverage for the latest audit |
 | `dependency_inventory` | Package names and versions from npm v2/v3 lockfiles in the workspace |
 | `list_source_files`, `read_source_file` | Eligible source and test paths, line references and revision-checked pages |
+| `prepare_code_graph`, `query_code_graph`, `read_code_graph_source` | Prepare CodeGraph, navigate symbols and calls, and check source against the indexed revision |
 
 For a one-shot run, use the same grant from your terminal.
 
@@ -46,7 +47,13 @@ The audit covers these specific checks. Treat probable observations as items for
 
 ## Trace a bug with the Code Auditor
 
-Use the same workspace grant and server registration as above. In Claude Code, launch `claude --plugin-dir "$PWD"` from the Mettle checkout and ask for the **code-auditor** agent. Other clients can select the MCP prompt `code_auditor` or ask their agent to use `list_source_files` and `read_source_file` directly. The source review works before the first static audit.
+Use the same workspace grant and server registration as above. In Claude Code, launch `claude --plugin-dir "$PWD"` from the Mettle checkout and ask for the **code-auditor** agent. Other clients can select the MCP prompt `code_auditor` or ask their agent to follow the calls below. The source review works before the first static audit.
+
+1. Call `prepare_code_graph`. It reuses CodeGraph 1.6.7 from PATH or installs a private, checksum-verified copy. If the result says `preparing`, call again until it says `ready`. The ready response gives the numbers of copied and indexed files and any coverage gaps.
+2. Call `query_code_graph` with `relation="search"` and a symbol name. Use `callers` to see who uses a function or `callees` to follow its dependencies. When the same symbol appears in several files, supply the exact relative `file`.
+3. Call `read_code_graph_source` with the returned path and SHA-256 to check the implementation and tests. A changed file requires a new session and snapshot. A missing static edge can require manual inspection.
+
+Mettle builds the index in a private temporary directory from the workspace grant's eligible files. It disables CodeGraph telemetry and the background daemon. The source checkout stays read-only. The index is removed on normal server shutdown. Static audits and report review run independently of CodeGraph. If you ask Security Auditor to trace a reported finding to its callers, it uses the same graph tools for that follow-up. [Setup and offline usage](installation.md#codegraph-for-code-auditor) · [Upstream CLI reference](https://colbymchenry.github.io/codegraph/reference/cli/)
 
 > Use the Code Auditor to review this checkout. Trace each suspected bug through the caller and its tests. Rank findings by impact. For each, cite the file and line, explain the triggering input, and propose a regression assertion. Include the paths you could not verify.
 

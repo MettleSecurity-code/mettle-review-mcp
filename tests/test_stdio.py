@@ -2,6 +2,7 @@
 from contextlib import asynccontextmanager
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -28,9 +29,9 @@ def issue_grant(path, *options):
 
 
 @asynccontextmanager
-async def connect_grant(grant, *policy):
+async def connect_grant(grant, *policy, env=None):
     args = [str(ROOT / "mcp_server.py"), "--grant", str(grant), *policy]
-    settings = StdioServerParameters(command=sys.executable, args=args)
+    settings = StdioServerParameters(command=sys.executable, args=args, env=env)
     async with stdio_client(settings) as streams, ClientSession(*streams) as client:
         await client.initialize()
         yield client
@@ -206,7 +207,7 @@ class ReviewProtocolTest(unittest.IsolatedAsyncioTestCase):
             (workspace / "package.json").write_text('{"name": "fixture"}')
             (workspace / "requirements.txt").write_text("requests\n")
             async with connect_grant(path) as client:
-                self.assertEqual(len((await client.list_tools()).tools), 11)
+                self.assertEqual(len((await client.list_tools()).tools), 14)
                 self.assertEqual({p.name for p in (await client.list_prompts()).prompts},
                                  {"security_auditor", "review_auditor", "code_auditor"})
                 self.assertIn("run_audit", (await client.get_prompt("security_auditor")).messages[0].content.text)
@@ -273,7 +274,7 @@ class ReviewProtocolTest(unittest.IsolatedAsyncioTestCase):
             async with connect_grant(grant) as client:
                 tools = {t.name: t for t in (await client.list_tools()).tools}
                 prompt = (await client.get_prompt("code_auditor")).messages[0].content.text
-                for name in ("list_source_files", "read_source_file"):
+                for name in ("list_source_files", "query_code_graph", "read_code_graph_source"):
                     self.assertTrue(tools[name].annotations.readOnlyHint)
                     self.assertIn(name, prompt)
                 files = await self.call(client, "list_source_files", limit=1)
@@ -368,6 +369,83 @@ class ReviewProtocolTest(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("unresolved or unsupported package entries (2)", last["coverage_gaps"])
                 grant.unlink()
                 self.assertTrue((await client.call_tool("dependency_inventory")).isError)
+
+    async def test_graph_tools_require_preparation_and_an_active_grant(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            workspace = home / "project"
+            workspace.mkdir()
+            (workspace / "cart.py").write_text("def checkout(): return 0")
+            grant = issue_grant(home / "grant", "--workspace", workspace, "--output", home / "out")
+            async with connect_grant(grant) as client:
+                operations = (("read_code_graph_source", {"path": "cart.py"}),
+                              ("query_code_graph", {"relation": "search", "symbol": "checkout"}))
+                for name, args in operations:
+                    result = await client.call_tool(name, args)
+                    self.assertTrue(result.isError)
+                    self.assertIn("prepare_code_graph", result.content[0].text)
+                grant.unlink()
+                for name, args in (*operations, ("prepare_code_graph", {})):
+                    self.assertTrue((await client.call_tool(name, args)).isError)
+
+    @unittest.skipUnless(os.environ.get("METTLE_TEST_CODEGRAPH_INSTALL") == "1", "downloads the pinned CodeGraph runtime")
+    async def test_real_codegraph_cold_install_and_offline_reuse(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            workspace = home / "checkout"
+            workspace.mkdir()
+            source = workspace / "prices.py"
+            source.write_text("def total(n):\n    return n * 2\n")
+            (workspace / "cart.py").write_text("from prices import total\n\ndef checkout(n):\n    return total(n)\n")
+            (workspace / ".hidden.py").write_text("def private_marker(): pass")
+            (workspace / "link.py").symlink_to(home / "outside.py")
+            (home / "outside.py").write_text("def outside_marker(): pass")
+            (workspace / "hardlink.py").hardlink_to(home / "outside.py")
+            grant = issue_grant(home / "grant", "--workspace", workspace, "--output", home / "out")
+            env = {"HOME": str(home), "PATH": os.defpath}
+            for run in (1, 2):
+                if run == 2:
+                    env.update({"HTTPS_PROXY": "http://127.0.0.1:1", "NO_PROXY": ""})
+                async with connect_grant(grant, env=env) as client:
+                    ready = await self.call(client, "prepare_code_graph")
+                    while ready["status"] == "preparing":
+                        ready = await self.call(client, "prepare_code_graph")
+                    self.assertEqual(ready["indexed_files"], 2)
+                    self.assertTrue(ready["coverage_gaps"])
+                    self.assertFalse((workspace / ".codegraph").exists())
+                    self.assertEqual(len(list((home / ".local/share/mettle/codegraph").glob("*/bin/codegraph"))), 1)
+                    results = await self.call(client, "query_code_graph", relation="search", symbol="total")
+                    match = next(m for m in results["matches"] if m["name"] == "total")
+                    proof = await self.call(client, "read_code_graph_source", path=match["path"], expected_sha256=match["sha256"])
+                    self.assertEqual(proof["text"], source.read_text())
+                    for direction, symbol, owner, expected in (("callers", "total", "prices.py", "checkout"),
+                                                               ("callees", "checkout", "cart.py", "total")):
+                        page = await self.call(client, "query_code_graph", relation=direction, symbol=symbol, file=owner)
+                        self.assertIn(expected, [m["name"] for m in page["matches"]])
+                        if direction == "callers":
+                            caller = next(m for m in page["matches"] if m["name"] == expected)
+                            self.assertIn(4, caller["call_lines"])
+                    wrong_file = await self.call(client, "query_code_graph", relation="callers", symbol="total", file="cart.py")
+                    self.assertFalse(wrong_file["matches"])
+                    for hidden in (".hidden.py", "hardlink.py", "link.py", "../outside.py"):
+                        self.assertTrue((await client.call_tool("read_code_graph_source", {"path": hidden})).isError)
+                    if run == 1:
+                        source.write_text("def total(n):\n    return n * 3\n")
+                        stale = await client.call_tool("read_code_graph_source", {"path": "prices.py"})
+                        self.assertTrue(stale.isError)
+                        self.assertIn("Reconnect", stale.content[0].text)
+                    else:
+                        grant.unlink()
+                        self.assertTrue((await client.call_tool("prepare_code_graph")).isError)
+            empty = home / "empty"
+            empty.mkdir()
+            grant = issue_grant(home / "empty-grant", "--workspace", empty, "--output", home / "out")
+            async with connect_grant(grant, env=env) as client:
+                ready = await self.call(client, "prepare_code_graph")
+                while ready["status"] == "preparing":
+                    ready = await self.call(client, "prepare_code_graph")
+                self.assertEqual(ready["indexed_files"], 0)
+                self.assertIn("no eligible source files copied (1)", ready["coverage_gaps"])
 
     async def test_shared_output_keeps_workspaces_separate(self):
         with tempfile.TemporaryDirectory() as directory:

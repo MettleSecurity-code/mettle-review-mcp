@@ -29,7 +29,7 @@ The four review tools advertise read-only annotations and an output schema. Succ
 
 ## Workspace tools
 
-A workspace grant exposes eleven tools in total, including the four review tools. It also exposes the `code_auditor`, `security_auditor` and `review_auditor` prompts. A report grant exposes the four review tools and `review_auditor`.
+A workspace grant exposes fourteen tools in total, including the four review tools. It also exposes the `code_auditor`, `security_auditor` and `review_auditor` prompts. A report grant exposes the four review tools and `review_auditor`.
 
 | Tool | Arguments and result |
 | --- | --- |
@@ -38,6 +38,9 @@ A workspace grant exposes eleven tools in total, including the four review tools
 | `list_source_files` | Zero-based `offset` and `limit` (1–100). Returns sorted relative paths, total, next offset and discovery gaps. |
 | `read_source_file` | Supply a listed `path`. Continue with `next_offset` as `offset` and the previous `sha256` as `expected_sha256`. Each page contains up to 8,192 characters with a one-based `first_line`. The digest covers the original file bytes. |
 | `dependency_inventory` | Zero-based `offset` and `limit` (1–100). Returns unique package/version pairs per npm v2/v3 lockfile, the number of manifests read, and coverage gaps. Versions come from the lockfile. Advisory lookup and installed-state verification are outside this tool's scope. |
+| `prepare_code_graph` | No arguments. Starts or polls installation and indexing. Returns `preparing` or `ready`, the version, copied and indexed counts, and coverage gaps. The private session snapshot has a 16 MiB total source budget. |
+| `query_code_graph` | Required `relation` (`search`, `callers`, `callees`) and `symbol`. Optional exact `file` for callers/callees and `limit` (1–50). Returns definitions, matched symbols with declaration locations and file digests, ambiguity and limit flags. Caller matches include up to 50 recorded call-site lines in `call_lines`. |
+| `read_code_graph_source` | Supply `path`, optional character `offset` and optional `expected_sha256`. Checks the live file against the digest captured during preparation before returning a redacted page with line references. |
 
 The source inventory includes common application and test extensions for Python, JavaScript, TypeScript, Go, Rust, JVM languages, C-family languages, Ruby, PHP, Swift, Solidity and shell. Discovery skips hidden entries and dependency directories and caps candidates at 500, traversal at 12,000 entries and depth at 16. Source reads accept regular UTF-8 files up to 256 KiB and reject symlinks, hardlinks and binary data. The server masks recognized credential patterns and normalizes newlines while preserving line references. Masking can obscure an expression and does not recognize every possible secret. Choose the workspace with your model provider's access in mind.
 

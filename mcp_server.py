@@ -7,10 +7,11 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
-from typing_extensions import NotRequired, TypedDict
+from typing_extensions import Literal, NotRequired, TypedDict
 
 from access import Grant, identity, report_path
 from audit_workspace import AuditWorkspace
+from code_graph import CodeGraphSession
 from report_values import CONFIDENCES, SEVERITIES, redact, sanitize
 from report_reader import ReportReader, open_report
 from review_data import review
@@ -123,6 +124,30 @@ class SourcePage(TypedDict):
     next_offset: int | None
 
 
+class GraphPreparation(TypedDict):
+    status: Literal["preparing", "ready"]
+    version: str
+    copied_files: int | None
+    indexed_files: int | None
+    coverage_gaps: list[str]
+
+
+class GraphLocation(TypedDict):
+    name: str
+    kind: str
+    path: str
+    line: int
+    sha256: str
+    call_lines: list[int]
+
+
+class GraphQuery(TypedDict):
+    matches: list[GraphLocation]
+    definitions: list[GraphLocation]
+    ambiguous: bool
+    limit_reached: bool
+
+
 class Dependency(TypedDict):
     name: str
     version: str
@@ -183,7 +208,7 @@ class AuthorizedMCP(FastMCP):
 
 
 def server_for(policy: ReviewPolicy, grant: Grant, current: ReportReader | None,
-               baseline: ReportReader | None, audit: AuditWorkspace | None):
+               baseline: ReportReader | None, audit: AuditWorkspace | None, lifetime: ExitStack):
     server = AuthorizedMCP(grant)
     read_only = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 
@@ -259,6 +284,26 @@ def server_for(policy: ReviewPolicy, grant: Grant, current: ReportReader | None,
         return json.dumps(snapshot(), ensure_ascii=False)
 
     if audit is not None:
+        graph = CodeGraphSession(audit)
+        lifetime.callback(graph.close)
+
+        @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
+                                                 idempotentHint=True, openWorldHint=True), structured_output=True)
+        def prepare_code_graph() -> GraphPreparation:
+            """Prepare Code Auditor: install the pinned CLI if needed and index eligible workspace files. Poll until ready."""
+            return graph.prepare()
+
+        @server.tool(annotations=read_only, structured_output=True)
+        def query_code_graph(relation: Literal["search", "callers", "callees"], symbol: str,
+                             file: str | None = None, limit: int = 20) -> GraphQuery:
+            """Search the prepared graph or follow callers/callees. Use a file to disambiguate a relationship."""
+            return graph.query(relation, symbol, file, limit)
+
+        @server.tool(annotations=read_only, structured_output=True)
+        def read_code_graph_source(path: str, offset: int = 0, expected_sha256: str | None = None) -> SourcePage:
+            """Read redacted source only while its bytes match the prepared graph snapshot."""
+            return graph.source(path, offset, expected_sha256)
+
         @server.tool(annotations=read_only, structured_output=True)
         def audit_plan() -> AuditPlan:
             """Describe the operator-selected project's fixed local check plan."""
@@ -317,7 +362,9 @@ def server_for(policy: ReviewPolicy, grant: Grant, current: ReportReader | None,
             grant.check()
             return ("Read audit_plan and audit_inventory. Call run_audit once. Use list_audit_checks, "
                     "list_findings and finding_evidence to explain observations, manual verification "
-                    "needs and coverage gaps. Report the JSON and Markdown artifact paths.")
+                    "needs and coverage gaps. Report the JSON and Markdown artifact paths. When asked "
+                    "to trace a finding through source, poll prepare_code_graph until ready, then use "
+                    "query_code_graph and read_code_graph_source to verify its callers and impact.")
 
         @server.prompt(name="code_auditor")
         def code_auditor() -> str:
@@ -384,7 +431,7 @@ def main():
                 return
         except (KeyError, TypeError, OSError, ValueError) as error:
             parser.exit(1, f"Mettle MCP: {error}\n")
-        server_for(policy, grant, current, baseline, audit).run(transport="stdio")
+        server_for(policy, grant, current, baseline, audit, stack).run(transport="stdio")
 
 
 if __name__ == "__main__":

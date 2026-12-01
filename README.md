@@ -2,7 +2,7 @@
 
 **Trace every finding back to code.**
 
-Mettle connects a coding agent to a local checkout or an existing audit report over stdio. The Code Auditor follows behavior through callers and tests. The Security Auditor runs static checks and produces JSON and Markdown reports with evidence.
+Mettle connects a coding agent to a local checkout or an existing audit report over stdio. Code Auditor uses CodeGraph to find symbols and trace their callers, then reads the matching source revision to verify suspected bugs. Mettle installs CodeGraph automatically on first use. Security Auditor runs static checks and produces JSON and Markdown reports with evidence.
 
 ## Get started
 
