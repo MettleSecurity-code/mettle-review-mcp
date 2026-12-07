@@ -1,12 +1,12 @@
 # Capability comparison
 
-Mettle 2.0 runs on a local checkout or an exported report. Its coverage can be checked using MCP discovery, the published tool schemas and the stdio integration tests. [Server reference](reference.md) · [Tests](../tests/test_stdio.py)
+Mettle 2.1.0 exposes fourteen tools for a local workspace and four for an exported report. Its coverage can be checked using MCP discovery, the published tool schemas and the stdio integration tests. [Server reference](reference.md) · [Tests](../tests/test_stdio.py)
 
-| Workflow | Mettle 2.0 coverage |
+| Workflow | Mettle 2.1.0 coverage |
 | --- | --- |
 | Scope and session lifecycle | The operator selects a workspace or reports. Every MCP operation checks the grant. Expiration or removing the grant ends access. |
 | Inventory and planning | The server lists eligible source files, reports gaps, describes its static checks and inventories resolved packages in npm v2/v3 lockfiles. |
-| Code and security review | Two bundled agents cover correctness and static security checks. Code Auditor follows callers and tests. Security Auditor reviews the check outputs and evidence. |
+| Code and security review | Code Auditor uses CodeGraph 1.6.7 to find symbols, follow callers and callees, and verify findings against the indexed source revision. Mettle installs the supported CLI on first use when needed. Security Auditor runs static checks and can use the same graph to trace a reported finding. |
 | Findings and reports | Static runs export JSON, Markdown and SHA-256-referenced captures. The code review returns its severity-ranked findings and regression proposals in the conversation. |
 | Retesting fixes | Run the local checks again with an earlier report as baseline. Compare scope, coverage and findings, then inspect the changed source. |
 | External pentesting and bug bounty | Active target discovery, attack orchestration, exploit executors, Kali sessions, Burp and HackerOne integrations are outside this release. |
@@ -17,7 +17,7 @@ The upstream claude-pentest plugin also has specialist testing and inventory age
 
 The pinned tree contains 15 agent definitions, 5 slash command definitions and 7 top-level skills. The table accounts for each entry by its upstream name. A local counterpart means the two projects address part of the same engineering task. It does not imply command compatibility or equivalent coverage.
 
-| Kind | Upstream entries | Mettle 2.0 counterpart or gap |
+| Kind | Upstream entries | Mettle 2.1.0 counterpart or gap |
 | --- | --- | --- |
 | Agents (2) | `pentester-orchestrator`, `pentester-executor` | Mettle has two local review agents and a fixed static-check runner. External test orchestration and execution are absent. |
 | Agents (2) | `inventory-directory-scanner`, `inventory-software-catalog` | Source inventory and resolved npm packages cover the local checkout. Remote enumeration, a comprehensive SBOM and advisory correlation are absent. |
