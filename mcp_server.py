@@ -32,12 +32,16 @@ class FindingsPage(TypedDict):
     findings: list[Finding]
 
 
-class EvidencePage(TypedDict):
+class EvidenceCount(TypedDict):
     id: str
     evidence_count: int
-    sha256: NotRequired[str | None]
-    text: NotRequired[str | None]
-    next_offset: NotRequired[int | None]
+
+
+# FastMCP reads top-level field hints directly. Python 3.10 retains NotRequired wrappers there.
+class EvidencePage(EvidenceCount, total=False):
+    sha256: str | None
+    text: str | None
+    next_offset: int | None
 
 
 class ReviewPolicy(TypedDict):
@@ -257,7 +261,7 @@ def server_for(policy: ReviewPolicy, grant: Grant, current: ReportReader | None,
             raise ValueError("Invalid finding, evidence index or offset")
         refs = item.get("evidence", [])
         if not refs and index == 0 and offset == 0:
-            return {"id": finding_id, "evidence_count": 0}
+            return {"id": finding_id, "evidence_count": 0, "sha256": None, "text": None, "next_offset": None}
         if index >= len(refs):
             raise ValueError("Evidence index is outside this finding")
         data = reader.evidence_text(refs[index])

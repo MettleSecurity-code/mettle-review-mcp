@@ -21,7 +21,7 @@ The four review tools advertise read-only annotations and an output schema. Succ
 | Tool | Arguments | Fields to use |
 | --- | --- | --- |
 | `list_findings` | `offset` defaults to 0. `limit` defaults to 50, range 1–100. | `total` and `findings`. Each row includes `id`, `fingerprint`, `title`, `severity`, `confidence` and `status`. |
-| `finding_evidence` | Required `finding_id`. Zero-based `index` and character `offset` default to 0. | `evidence_count`, `text`, `sha256` and `next_offset`. Pages contain up to 8,192 redacted characters. An empty evidence list returns only the ID and count. |
+| `finding_evidence` | Required `finding_id`. Zero-based `index` and character `offset` default to 0. | `evidence_count`, `text`, `sha256` and `next_offset`. Pages contain up to 8,192 redacted characters. For a finding without captures, the count is zero and the text, digest and next offset are null. |
 | `review_status` | None | `policy`, `passed`, `blocking_findings`, `coverage`, `coverage_issues` and `reasons`. |
 | `compare_audits` | None | `baseline_available` and `comparison`. With no baseline these are `false` and `null`. |
 

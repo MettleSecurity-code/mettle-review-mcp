@@ -90,6 +90,24 @@ class ReviewProtocolTest(unittest.IsolatedAsyncioTestCase):
             comparison = (await self.call(client, "compare_audits"))["comparison"]
             self.assertCountEqual(comparison["not_observed"], ["MS-001", "MS-002"])
 
+    async def test_finding_without_evidence_preserves_optional_page_fields(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "review"
+            shutil.copytree(REPORTS / "proposed", root)
+            path = root / "report.json"
+            report = json.loads(path.read_text())
+            finding = report["findings"][0]
+            finding["evidence"] = []
+            path.write_text(json.dumps(report))
+            async with connect(path) as client:
+                tool = next(t for t in (await client.list_tools()).tools if t.name == "finding_evidence")
+                self.assertCountEqual(tool.outputSchema["required"], ["id", "evidence_count"])
+                self.assertEqual(set(tool.outputSchema["properties"]),
+                                 {"id", "evidence_count", "sha256", "text", "next_offset"})
+                page = await self.call(client, "finding_evidence", finding_id=finding["id"])
+                self.assertEqual(page, {"id": finding["id"], "evidence_count": 0,
+                                        "sha256": None, "text": None, "next_offset": None})
+
     async def test_single_report(self):
         async with connect(REPORTS / "fixed/report.json") as client:
             self.assertEqual(await self.call(client, "compare_audits"),
