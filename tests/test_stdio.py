@@ -207,9 +207,10 @@ class ReviewProtocolTest(unittest.IsolatedAsyncioTestCase):
             (workspace / "package.json").write_text('{"name": "fixture"}')
             (workspace / "requirements.txt").write_text("requests\n")
             async with connect_grant(path) as client:
-                self.assertEqual(len((await client.list_tools()).tools), 14)
+                self.assertEqual(len((await client.list_tools()).tools), 21)
                 self.assertEqual({p.name for p in (await client.list_prompts()).prompts},
-                                 {"security_auditor", "review_auditor", "code_auditor"})
+                                 {"security_auditor", "review_auditor", "code_auditor",
+                                  "upgrade_reviewer", "rust_migrator", "post_quantum_auditor"})
                 self.assertIn("run_audit", (await client.get_prompt("security_auditor")).messages[0].content.text)
                 self.assertEqual(len((await self.call(client, "audit_plan"))["checks"]), 3)
                 self.assertTrue((await client.call_tool("review_status")).isError)

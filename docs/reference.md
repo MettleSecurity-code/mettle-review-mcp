@@ -29,7 +29,7 @@ The four review tools advertise read-only annotations and an output schema. Succ
 
 ## Workspace tools
 
-A workspace grant exposes fourteen tools in total, including the four review tools. It also exposes the `code_auditor`, `security_auditor` and `review_auditor` prompts. A report grant exposes the four review tools and `review_auditor`.
+This development checkout exposes 21 tools with a standard workspace grant, 22 with `--allow-upgrades`, and 23 when an edit grant also registers a test command. The six workspace prompts are `code_auditor`, `security_auditor`, `review_auditor`, `upgrade_reviewer`, `rust_migrator` and `post_quantum_auditor`. A report grant exposes four review tools and the `review_auditor` prompt.
 
 | Tool | Arguments and result |
 | --- | --- |
@@ -41,6 +41,20 @@ A workspace grant exposes fourteen tools in total, including the four review too
 | `prepare_code_graph` | No arguments. Starts or polls installation and indexing. Returns `preparing` or `ready`, the version, copied and indexed counts, and coverage gaps. The private session snapshot has a 16 MiB total source budget. |
 | `query_code_graph` | Required `relation` (`search`, `callers`, `callees`) and `symbol`. Optional exact `file` for callers/callees and `limit` (1–50). Returns definitions, matched symbols with declaration locations and file digests, ambiguity and limit flags. Caller matches include up to 50 recorded call-site lines in `call_lines`. |
 | `read_code_graph_source` | Supply `path`, optional character `offset` and optional `expected_sha256`. Checks the live file against the digest captured during preparation before returning a redacted page with line references. |
+
+| Upgrade tool | Arguments and result |
+| --- | --- |
+| `plan_upgrade` | A goal, optional target and pagination. Returns eligible paths, a target digest, workflow phases and grant capabilities. |
+| `read_upgrade_file` | Read a redacted page from an eligible source file, manifest or OpenSSL config. Supply the digest on continuation pages. |
+| `propose_upgrade` | Stage a title, exact edits, creations or explicit deletions, verification criteria and optional revision anchors. Returns a proposal ID stored in private output. |
+| `propose_rust_migration` | Stage a new Cargo crate, agent-authored Rust and parity tests. Optionally include binary source, dependencies, caller edits and further input anchors. |
+| `assess_post_quantum` | Page through cryptographic observations by file, revision, algorithm, role and context. Returns an aggregate static assessment and coverage gaps. |
+| `propose_pq_migration` | Stage a supported provider-specific change for one path at its observed digest. |
+| `review_upgrade` | Inspect a proposal's state, redacted diff, validation criteria, anchors and most recent local test receipt. |
+| `apply_upgrade` | With an edit grant, apply a proposal or roll it back by ID, with conflict checks. |
+| `verify_upgrade` | With an edit grant and registered test suite, run the fixed command on an applied revision and record a receipt. |
+
+[Upgrade, Rust and post-quantum workflow guide](modernization.md)
 
 The source inventory includes common application and test extensions for Python, JavaScript, TypeScript, Go, Rust, JVM languages, C-family languages, Ruby, PHP, Swift, Solidity and shell. Discovery skips hidden entries and dependency directories and caps candidates at 500, traversal at 12,000 entries and depth at 16. Source reads accept regular UTF-8 files up to 256 KiB and reject symlinks, hardlinks and binary data. The server masks recognized credential patterns and normalizes newlines while preserving line references. Masking can obscure an expression and does not recognize every possible secret. Choose the workspace with your model provider's access in mind.
 

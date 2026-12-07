@@ -1,7 +1,7 @@
 {
   "name": "mettle-audit",
-  "version": "2.1.0",
+  "version": "2.2.0-dev.1",
   "author": { "name": "MettleSecurity" },
-  "description": "Trace bugs through local source and tests, run static checks, and review audit reports with verified evidence.",
+  "description": "Audit and review local code, verify upgrades, migrate components to Rust, and assess and modernize cryptography.",
   "license": "MIT"
 }

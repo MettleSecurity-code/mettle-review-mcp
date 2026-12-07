@@ -58,3 +58,5 @@ Mettle builds the index in a private temporary directory from the workspace gran
 > Use the Code Auditor to review this checkout. Trace each suspected bug through the caller and its tests. Rank findings by impact. For each, cite the file and line, explain the triggering input, and propose a regression assertion. Include the paths you could not verify.
 
 The agent reads implementation and test code. Its reply distinguishes minor, medium, major and critical defects, explains confidence, and identifies the tests it inspected. The source tools only read files. Suggested regression tests are proposals. Agent findings appear in the conversation. The JSON and Markdown written by `run_audit` contain the fixed static checks. [Code Auditor definition](../agents/code-auditor.md)
+
+Pass a source revision and its regression case to Upgrade Reviewer for implementation. Rust Migrator can use the same evidence for a port. Post-Quantum Auditor inventories cryptographic roles and stages provider-specific changes. [Modernization workflows](modernization.md)

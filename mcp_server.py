@@ -12,6 +12,7 @@ from typing_extensions import Literal, NotRequired, TypedDict
 from access import Grant, identity, report_path
 from audit_workspace import AuditWorkspace
 from code_graph import CodeGraphSession
+from modernization_tools import register as register_modernization
 from report_values import CONFIDENCES, SEVERITIES, redact, sanitize
 from report_reader import ReportReader, open_report
 from review_data import review
@@ -284,6 +285,7 @@ def server_for(policy: ReviewPolicy, grant: Grant, current: ReportReader | None,
         return json.dumps(snapshot(), ensure_ascii=False)
 
     if audit is not None:
+        register_modernization(server, audit)
         graph = CodeGraphSession(audit)
         lifetime.callback(graph.close)
 

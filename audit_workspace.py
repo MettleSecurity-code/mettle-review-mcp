@@ -33,7 +33,7 @@ SOURCE_SUFFIXES = frozenset("""
 SOURCE_PAGE_CHARS = 8192
 
 
-def inventory(root_fd, *, for_code_review=False):
+def inventory(root_fd, *, for_code_review=False, classify=None, excluded=EXCLUDED):
     files = {}
     issues = Counter()
     remaining = ENTRY_LIMIT
@@ -49,7 +49,7 @@ def inventory(root_fd, *, for_code_review=False):
                 remaining -= 1
                 names.append(entry.name)
         for name in sorted(names):
-            if name in EXCLUDED or name.startswith('.'):
+            if name in excluded or name.startswith('.'):
                 continue
             relative = prefix + name
             try:
@@ -63,13 +63,13 @@ def inventory(root_fd, *, for_code_review=False):
                         with _directory(name, fd) as child:
                             visit(child, relative + '/', depth + 1)
                 else:
-                    if for_code_review:
-                        if Path(name).suffix.lower() not in SOURCE_SUFFIXES:
+                    if for_code_review or classify is not None:
+                        kind = classify(name) if classify else ('source' if Path(name).suffix.lower() in SOURCE_SUFFIXES else None)
+                        if not kind:
                             continue
                         if not relative.isprintable() or info.st_nlink != 1 or info.st_size > FILE_BYTES:
                             issues['source paths, link counts or sizes outside review limits'] += 1
                             continue
-                        kind = 'source'
                     else:
                         kind = artifact_kind(relative)
                     if kind:
@@ -233,6 +233,10 @@ class AuditWorkspace:
         files, _ = self.source_inventory
         if path not in files:
             raise ValueError('Select a path returned by list_source_files')
+        return self.source_page(path, offset, expected_sha256)
+
+    def source_page(self, path, offset, expected_sha256):
+        """Read a page after the caller has checked path membership in its inventory."""
         if offset < 0 or (offset > 0 and expected_sha256 is None):
             raise ValueError('Use a nonnegative offset and supply expected_sha256 for continuation pages')
         raw = read_source(self.root, path)

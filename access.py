@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 
 from report_reader import open_report
@@ -51,13 +52,24 @@ class Grant:
 
 
 def scope_for(args):
+    verifier = None
+    if args.verify_with is not None or args.test_timeout is not None:
+        if not args.workspace or not args.allow_upgrades or not args.verify_with:
+            raise ValueError('--verify-with requires --workspace, --allow-upgrades and a test program')
+        timeout = args.test_timeout if args.test_timeout is not None else 120
+        if not 1 <= timeout <= 3600 or len(args.verify_with) > 64 or sum(len(a.encode()) for a in args.verify_with) > 4096:
+            raise ValueError('Choose a test timeout of 1–3600 seconds and up to 64 arguments / 4096 bytes')
+        program = shutil.which(args.verify_with[0])
+        if program is None:
+            raise ValueError('Operator-selected test program is unavailable or not executable')
+        verifier = {'argv': [os.path.abspath(program), *args.verify_with[1:]], 'timeout': timeout}
     baseline = args.baseline
     if baseline:
         baseline = authorized_report(baseline)
     scope = {'mode': 'review', 'baseline': baseline}
     if args.report:
-        if args.output or args.project:
-            raise ValueError('--output and --project require --workspace')
+        if args.output or args.project or args.allow_upgrades:
+            raise ValueError('--output, --project and --allow-upgrades require --workspace')
         scope['current'] = authorized_report(args.report)
         return scope
 
@@ -78,7 +90,9 @@ def scope_for(args):
     if (not stat.S_ISDIR(output_info.st_mode) or output_info.st_uid != os.getuid()
             or stat.S_IMODE(output_info.st_mode) != 0o700):
         raise ValueError('Output must be a directory owned by this user with mode 0700')
-    return {**scope, 'mode': 'audit', 'workspace': str(root), 'workspace_id': identity(root_info),
+    return {**scope, 'mode': 'audit', 'allow_upgrades': args.allow_upgrades,
+            'verifier': verifier,
+            'workspace': str(root), 'workspace_id': identity(root_info),
             'output': str(output), 'output_id': identity(output_info), 'project': project}
 
 
@@ -103,6 +117,11 @@ def main():
     parser.add_argument('--baseline')
     parser.add_argument('--output')
     parser.add_argument('--project', help='Stable project label across different checkouts')
+    parser.add_argument('--allow-upgrades', action='store_true',
+                        help='Allow applying and rolling back reviewed changes in the selected workspace')
+    parser.add_argument('--test-timeout', type=int, help='Maximum seconds for the registered suite (default 120)')
+    parser.add_argument('--verify-with', nargs=argparse.REMAINDER, metavar='COMMAND',
+                        help='Register a fixed local test command for the agent. Supply this option last')
     parser.add_argument('--minutes', type=int, default=60, help='Valid for 1 to 1440 minutes')
     args = parser.parse_args()
     if not 1 <= args.minutes <= 1440:

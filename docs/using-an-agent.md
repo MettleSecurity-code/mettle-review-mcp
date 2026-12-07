@@ -33,6 +33,10 @@ When issuing a grant, point `--report` to a MettleSecurity schema 1.0 export and
 
 Ask the agent to cite each finding ID, distinguish the contents of a capture from its own interpretation, and flag checks with incomplete coverage. For a source inspection through MCP, connect with the workspace grant and use the [Code Auditor](audit.md#trace-a-bug-with-the-code-auditor).
 
+## Workspace upgrades
+
+Select the `upgrade_reviewer`, `rust_migrator` or `post_quantum_auditor` prompt with a workspace grant. An edit grant exposes application and rollback. Register the application test suite to let the same agent verify the applied change. [Setup, examples and acceptance checks](modernization.md)
+
 ## Troubleshooting
 
 | Symptom | What to check |
