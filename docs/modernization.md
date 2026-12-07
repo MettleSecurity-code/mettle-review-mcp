@@ -1,12 +1,28 @@
 # Upgrade review, Rust migration and post-quantum assessment
 
-These workflows are available in the local development checkout. Start the MCP server from this checkout and register it as `mettle-review`. Claude Code loads the agent definitions with `claude --plugin-dir "$PWD"`. Other MCP clients can select the corresponding workspace prompt. [Client setup](installation.md)
+Register the MCP server as `mettle-review` with a workspace grant. From the Mettle checkout, Claude Code loads the agent definitions with `claude --plugin-dir "$PWD"`. Other MCP clients can select the corresponding workspace prompt. [Client setup](installation.md)
 
 | Agent | MCP prompt | Output |
 | --- | --- | --- |
 | Upgrade Reviewer | `upgrade_reviewer` | A revision-bound proposal for the code, callers, dependencies and regression tests affected by an upgrade |
 | Rust Migrator | `rust_migrator` | A Cargo library with parity tests, an optional binary and caller integration, plus a reversible cutover |
 | Post-Quantum Auditor | `post_quantum_auditor` | A cryptographic inventory by role, supported migration recipes, reviewed changes and follow-up verification |
+
+## Try a preview with the bundled client
+
+The sample Python client has two HTTP calls, one in `read_status` and one in `send_status`. From the Mettle checkout, issue a grant for that directory. [Sample source](../examples/source/proposed/client.py)
+
+```sh
+install -d -m 700 "$HOME/.mettle"
+.venv/bin/python access.py --grant "$HOME/.mettle/upgrade-preview.json" \
+  --workspace "$PWD/examples/source/proposed" --output "$HOME/.mettle/reports"
+```
+
+Connect your MCP client using that grant and send this request with the `upgrade_reviewer` prompt.
+
+> Trace both HTTP calls in client.py. Stage a five-second timeout on each call. Show me the diff and the proposal ID.
+
+`review_upgrade` should show the proposal in state `proposed`, with `timeout=5` on both calls in the diff. The sample file still contains its original code. To apply the same proposal later, issue an edit grant for the same workspace, output directory and project label.
 
 ## Choose a workspace and test suite
 
@@ -49,6 +65,8 @@ The agent authors the Rust implementation and tests from the actual application 
 
 For phased rollout, verify a side-by-side crate first, then submit caller changes as a second proposal. Test normal input, boundaries, invalid data, serialized formats and the actual entry point. On a full application migration, repeat by component and list the callers still using the old code. [Cargo test reference](https://doc.rust-lang.org/cargo/commands/cargo-test.html)
 
+The integration test ports a Python pricing function, runs the same five inputs through the original caller and its Rust replacement, then rolls back and repeats the comparison. For input `12345`, both paths return `1234`. [Rust migration test](../tests/test_modernization.py#L196)
+
 ## Assess quantum resistance by cryptographic role
 
 One way to ask Post-Quantum Auditor to review an application is
@@ -76,4 +94,4 @@ Use `propose_pq_migration` with the observed path, SHA-256 and one of these reci
 
 For unresolved imports, dynamic provider selection, other source languages or protocol-specific changes, the agent can inspect the corresponding callers and use a tailored `propose_upgrade` with goal `post_quantum`. Choose an existing provider implementation. Remote TLS termination, classical certificate signatures, resumption, stored keys, HSMs, historical signature verification and peer compatibility need separate evidence. A hybrid TLS exchange only covers key establishment. A signing-key migration changes the algorithm and encoding contract for new keys. Neither recipe rotates existing keys. [NIST ML-KEM](https://csrc.nist.gov/pubs/fips/203/final) · [NIST ML-DSA](https://csrc.nist.gov/pubs/fips/204/final) · [NIST SLH-DSA](https://csrc.nist.gov/pubs/fips/205/final)
 
-The integration suite exercises the normal MCP transport, Rust compilation and caller cutover, real signing providers, hybrid TLS negotiation with local peers, conflicts, retry, rollback and grant boundaries. [Workflow tests](../tests/test_modernization.py)
+The OpenSSL and Go integration tests accept a compatible hybrid TLS peer and reject a classical-only peer after migration. The Python and Node.js tests generate an ML-DSA-65 key, verify a signature on the original message and reject the same signature on altered data. These tests use local peers and signing providers. [Workflow tests](../tests/test_modernization.py)

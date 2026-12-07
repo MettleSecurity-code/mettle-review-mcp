@@ -29,7 +29,7 @@ The four review tools advertise read-only annotations and an output schema. Succ
 
 ## Workspace tools
 
-This development checkout exposes 21 tools with a standard workspace grant, 22 with `--allow-upgrades`, and 23 when an edit grant also registers a test command. The six workspace prompts are `code_auditor`, `security_auditor`, `review_auditor`, `upgrade_reviewer`, `rust_migrator` and `post_quantum_auditor`. A report grant exposes four review tools and the `review_auditor` prompt.
+A standard workspace grant exposes 21 tools. Adding `--allow-upgrades` exposes `apply_upgrade` as the 22nd tool. Registering a test command with `--verify-with` also exposes `verify_upgrade`, for a total of 23. The six workspace prompts are `code_auditor`, `security_auditor`, `review_auditor`, `upgrade_reviewer`, `rust_migrator` and `post_quantum_auditor`. A report grant exposes four review tools and the `review_auditor` prompt.
 
 | Tool | Arguments and result |
 | --- | --- |
@@ -58,7 +58,7 @@ This development checkout exposes 21 tools with a standard workspace grant, 22 w
 
 The source inventory includes common application and test extensions for Python, JavaScript, TypeScript, Go, Rust, JVM languages, C-family languages, Ruby, PHP, Swift, Solidity and shell. Discovery skips hidden entries and dependency directories and caps candidates at 500, traversal at 12,000 entries and depth at 16. Source reads accept regular UTF-8 files up to 256 KiB and reject symlinks, hardlinks and binary data. The server masks recognized credential patterns and normalizes newlines while preserving line references. Masking can obscure an expression and does not recognize every possible secret. Choose the workspace with your model provider's access in mind.
 
-Source paths and the npm inventory are captured on their respective first requests per session. Reconnect after adding files or changing dependencies to refresh those inventories. Existing source paths are read from disk on each call. If a file changes between pages, restart at offset zero.
+Mettle caches source paths and the npm inventory on first use. Applying or rolling back a proposal clears both caches in that session. Reconnect to pick up files or dependency changes made outside Mettle, or to rebuild a CodeGraph snapshot after editing indexed source. `plan_upgrade` and `assess_post_quantum` scan the current workspace each time. Source page reads also use the current file bytes. If a file changes between pages, restart at offset zero.
 
 ## Report and evidence layout
 

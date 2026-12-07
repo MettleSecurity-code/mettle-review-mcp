@@ -4,7 +4,17 @@
 
 Mettle connects a coding agent to a local checkout or an existing audit report over stdio. Code Auditor uses CodeGraph to find symbols and trace their callers, then reads the matching source revision to verify suspected bugs. Mettle installs CodeGraph automatically on first use. Security Auditor runs static checks and produces JSON and Markdown reports with evidence.
 
-This development checkout also includes Upgrade Reviewer, Rust Migrator and Post-Quantum Auditor. They can review revisions, stage changes, apply or roll them back in an authorized workspace, and run the test suite registered by the operator. The Rust workflow includes parity tests and caller integration. The cryptographic workflow assesses key establishment and signatures separately.
+## What's new in 2.2.0-dev.1
+
+Three new agents join Code Auditor and Security Auditor on `main`.
+
+| Agent | What you can do |
+| --- | --- |
+| Upgrade Reviewer | Trace a proposed change through its callers, review the diff and apply it to the exact file revisions you inspected. Run your registered test suite and roll back by proposal ID. |
+| Rust Migrator | Port a component to a Cargo crate with parity tests. Compare the results against the original on the same inputs, then switch the application caller. |
+| Post-Quantum Auditor | Locate key establishment and signing operations in source and configuration. Stage hybrid TLS 1.3 for Go or OpenSSL, or ML-DSA-65 for newly generated signing keys in Python or Node.js. The assessment identifies what still needs runtime verification. |
+
+A standard workspace grant lets you preview changes. Add `--allow-upgrades` to apply or roll back a proposal and `--verify-with` to register the exact test command the agent can run. The update also fixes MCP startup on Python 3.10 and makes empty evidence responses consistent across text and structured JSON. [Upgrade an existing installation](docs/installation.md#update-from-21) · [Try a preview](docs/modernization.md#try-a-preview-with-the-bundled-client)
 
 ## Get started
 
@@ -16,7 +26,7 @@ This development checkout also includes Upgrade Reviewer, Rust Migrator and Post
 
 Start with the bundled reports for review mode or the bundled Python source for audit mode. An operator grant is required in both modes.
 
-## What the agent can read
+## Review an exported report
 
 | MCP interface | Result |
 | --- | --- |

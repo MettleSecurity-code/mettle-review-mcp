@@ -13,6 +13,18 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
+## Update from 2.1
+
+The `2.2.0-dev.1` prerelease is available on `main`. From your existing Mettle checkout, pull the update and install the new source parsers into the same virtual environment your MCP client uses.
+
+```sh
+git switch main
+git pull --ff-only origin main
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+Restart the MCP client or reconnect the server. An active report grant keeps its four review tools. An existing workspace grant can preview proposals. To edit application files or run a specific test suite, issue a new grant with those permissions and reconnect using its path. [Workspace grant setup](modernization.md#choose-a-workspace-and-test-suite)
+
 ## CodeGraph for Code Auditor
 
 Code Auditor requires CodeGraph 1.6.7. On first use, Mettle checks PATH for that version. If needed, it downloads the official platform package from `registry.npmjs.org`, verifies its pinned SHA-512 digest, and installs it in `~/.local/share/mettle/codegraph/`. The bundle includes its runtime. Allow approximately 60–65 MB for the download and 310 MB for the installed files, plus space for the temporary project index.
@@ -27,7 +39,7 @@ Automatic installation supports macOS and Linux on x64 and arm64. For an offline
 
 The Rust, Go, Node and OpenSSL integration cases use the corresponding locally installed toolchains. The Python signing case needs an ML-DSA-capable cryptography 47+ build. Unavailable providers are marked as skipped.
 
-The tests launch a local MCP server and connect a client over stdio. A successful run ends with `OK`.
+The tests launch a local MCP server and connect a client over stdio. The 33 tests for `2.2.0-dev.1` passed on macOS arm64 with Python 3.10, 3.12 and 3.13, with all integration cases enabled. Check the skip count when verifying your own toolchain.
 
 To exercise first-time installation and offline reuse against the real CodeGraph CLI, run `METTLE_TEST_CODEGRAPH_INSTALL=1 .venv/bin/python -m unittest discover -s tests -v`. This test downloads the package into a temporary user directory.
 

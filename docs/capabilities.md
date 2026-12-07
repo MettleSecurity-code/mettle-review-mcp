@@ -1,8 +1,8 @@
 # Capability comparison
 
-The local development checkout exposes 21 standard workspace tools, 22 with edits enabled and 23 with a registered test suite. Report grants expose four tools. Five plugin agents cover code audit, security audit, upgrade review, Rust migration and post-quantum assessment. The MCP also offers a report-review prompt. [Server reference](reference.md) · [Tests](../tests/test_stdio.py)
+Mettle `2.2.0-dev.1` exposes 21 standard workspace tools, 22 with edits enabled and 23 with a registered test suite. Report grants expose four tools. Five plugin agents cover code audit, security audit, upgrade review, Rust migration and post-quantum assessment. The MCP also offers a report-review prompt. [Server reference](reference.md) · [Protocol tests](../tests/test_stdio.py) · [Migration and verification tests](../tests/test_modernization.py)
 
-| Workflow | Development checkout coverage |
+| Workflow | Coverage in 2.2.0-dev.1 |
 | --- | --- |
 | Scope and session lifecycle | The operator selects a workspace or reports. Every MCP operation checks the grant. Expiration or removing the grant ends access. |
 | Inventory and planning | The server lists eligible source files, reports gaps, describes its static checks and inventories resolved packages in npm v2/v3 lockfiles. |
